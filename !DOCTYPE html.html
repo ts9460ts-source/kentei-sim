@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>仮説検定シミュレーション（コイン投げ）</title>
+    <!-- Tailwind CSS を読み込み -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js（グラフ描画ライブラリ）を読み込み -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Inter フォントを読み込み -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+        }
+        /* ボタンのホバーアニメーション */
+        .btn-hover-effect {
+            transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        }
+        .btn-hover-effect:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        }
+        .result-card {
+            transition: all 0.3s ease-in-out;
+            border-color: transparent;
+        }
+        .result-card.reject {
+            border-color: #ef4444; /* red-500 */
+            background-color: #fef2f2; /* red-50 */
+        }
+        .result-card.not-reject {
+            border-color: #22c55e; /* green-500 */
+            background-color: #f0fdf4; /* green-50 */
+        }
+        .help-tooltip {
+            position: relative;
+            cursor: pointer;
+        }
+        .help-tooltip .tooltip-text {
+            visibility: hidden;
+            width: 250px;
+            background-color: #555;
+            color: #fff;
+            text-align: left;
+            border-radius: 6px;
+            padding: 8px;
+            position: absolute;
+            z-index: 1;
+            bottom: 125%;
+            left: 50%;
+            margin-left: -125px;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .help-tooltip:hover .tooltip-text {
+            visibility: visible;
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <div class="container mx-auto p-4 md:p-8 max-w-5xl">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-800">仮説検定シミュレーション</h1>
+            <p class="text-lg text-gray-600 mt-2">コイン投げで「統計的な推測」を体験しよう！</p>
+        </header>
+
+        <main class="bg-white rounded-2xl shadow-lg p-6 md:p-8">
+            <!-- 1. 設定セクション -->
+            <section id="settings" class="mb-8">
+                <h2 class="text-2xl font-bold mb-4 border-b-2 border-indigo-500 pb-2">1. シミュレーションの設定</h2>
+                <div class="grid md:grid-cols-3 gap-6 items-center">
+                    <div>
+                        <label for="trials" class="block text-sm font-medium text-gray-700 mb-1">コインを投げる回数 (n)</label>
+                        <input type="number" id="trials" value="100" min="10" max="10000" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                    </div>
+                    <div>
+                        <label for="significance" class="block text-sm font-medium text-gray-700 mb-1">
+                            有意水準 (α)
+                            <span class="help-tooltip text-gray-500">[?]
+                                <span class="tooltip-text font-normal text-sm">「どこまで珍しい結果が出たら仮説を棄却するか」の基準です。5%なら、「そんなことは5%の確率でしか起こらない」という基準で判断します。</span>
+                            </span>
+                        </label>
+                        <select id="significance" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                            <option value="0.05">5 % (一般的)</option>
+                            <option value="0.01">1 % (より厳しい)</option>
+                        </select>
+                    </div>
+                    <div class="md:mt-6">
+                        <button id="run-simulation" class="w-full bg-indigo-600 text-white font-bold py-2.5 px-4 rounded-lg btn-hover-effect">
+                            シミュレーション実行
+                        </button>
+                    </div>
+                </div>
+            </section>
+            
+            <!-- 2. 仮説セクション -->
+            <section id="hypothesis-section" class="mb-8 p-4 bg-indigo-50 rounded-lg">
+                <h2 class="text-2xl font-bold mb-3">2. 検定する仮説</h2>
+                <div class="flex flex-col md:flex-row gap-4">
+                    <div class="flex-1">
+                        <h3 class="font-semibold text-gray-700">帰無仮説 H₀
+                            <span class="help-tooltip text-gray-500">[?]
+                                <span class="tooltip-text font-normal text-sm">最初に立てる「おそらく正しいだろう」という仮説。これが正しいと仮定して計算を進めます。</span>
+                            </span>
+                        </h3>
+                        <p class="p-2 bg-white rounded">「このコインは公平で、表が出る確率は 1/2 である」</p>
+                    </div>
+                    <div class="flex-1">
+                        <h3 class="font-semibold text-gray-700">対立仮説 H₁
+                             <span class="help-tooltip text-gray-500">[?]
+                                <span class="tooltip-text font-normal text-sm">帰無仮説が棄却されたときに採択される、主張したい仮説です。今回は「偏りがあるか」を見たいので、確率が1/2ではない、としています（両側検定）。</span>
+                            </span>
+                        </h3>
+                        <p class="p-2 bg-white rounded">「このコインは公平ではなく、表が出る確率は 1/2 ではない」</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. 結果セクション -->
+            <section id="results" class="mb-6 opacity-0 transition-opacity duration-500">
+                <h2 class="text-2xl font-bold mb-4 border-b-2 border-indigo-500 pb-2">3. シミュレーション結果と判定</h2>
+                <div class="grid md:grid-cols-2 gap-8">
+                    <!-- グラフ表示エリア -->
+                    <div>
+                        <h3 class="text-xl font-semibold mb-2 text-center">表が出た回数の分布</h3>
+                        <div class="relative">
+                           <canvas id="result-chart" height="250"></canvas>
+                           <p id="loading-chart" class="absolute inset-0 flex items-center justify-center bg-white bg-opacity-75 text-gray-600 hidden">グラフを生成中...</p>
+                        </div>
+                    </div>
+                    <!-- 判定表示エリア -->
+                    <div class="flex flex-col justify-center">
+                        <div class="mb-4">
+                            <p class="text-lg">試行回数: <span id="trials-result" class="font-bold text-indigo-700"></span> 回</p>
+                            <p class="text-lg">表が出た回数: <span id="heads-result" class="font-bold text-indigo-700 text-2xl"></span> 回</p>
+                            <p class="text-lg">表が出た割合: <span id="heads-percentage" class="font-bold text-indigo-700"></span> %</p>
+                        </div>
+
+                        <div id="conclusion-card" class="p-4 rounded-lg border-2 result-card">
+                            <h3 class="text-xl font-bold mb-2">結論</h3>
+                            <p id="rejection-range" class="mb-2"></p>
+                            <p id="conclusion-text" class="text-lg font-semibold"></p>
+                            <p id="p-value-text" class="text-sm text-gray-600 mt-2"></p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+        
+        <footer class="text-center mt-8 text-sm text-gray-500">
+            <p>&copy; 2025 数学B「統計的な推測」学習支援</p>
+        </footer>
+
+    </div>
+
+    <script>
+        // --- DOM要素の取得 ---
+        const trialsInput = document.getElementById('trials');
+        const significanceSelect = document.getElementById('significance');
+        const runButton = document.getElementById('run-simulation');
+        const resultsSection = document.getElementById('results');
+        const trialsResult = document.getElementById('trials-result');
+        const headsResult = document.getElementById('heads-result');
+        const headsPercentage = document.getElementById('heads-percentage');
+        const rejectionRangeText = document.getElementById('rejection-range');
+        const conclusionCard = document.getElementById('conclusion-card');
+        const conclusionText = document.getElementById('conclusion-text');
+        const pValueText = document.getElementById('p-value-text');
+        const chartCanvas = document.getElementById('result-chart');
+        const loadingChart = document.getElementById('loading-chart');
+        
+        let chartInstance = null; // グラフのインスタンスを保持する変数
+
+        // --- イベントリスナー ---
+        runButton.addEventListener('click', runSimulation);
+
+        // --- 主要な関数 ---
+
+        /**
+         * シミュレーションを実行し、結果を表示するメイン関数
+         */
+        async function runSimulation() {
+            // 設定値を取得
+            const n = parseInt(trialsInput.value); // 試行回数
+            const alpha = parseFloat(significanceSelect.value); // 有意水準
+
+            // 入力値のバリデーション
+            if (isNaN(n) || n < 10 || n > 10000) {
+                alert("試行回数は10以上10000以下の数値を入力してください。");
+                return;
+            }
+
+            resultsSection.classList.remove('opacity-0');
+            loadingChart.classList.remove('hidden');
+
+            // コイン投げシミュレーション
+            const heads = simulateCoinFlips(n);
+
+            // 結果の表示（テキスト部分）
+            trialsResult.textContent = n;
+            headsResult.textContent = heads;
+            headsPercentage.textContent = ((heads / n) * 100).toFixed(1);
+
+            // 仮説検定の計算と判定
+            const p = 0.5; // 帰無仮説における確率
+            const mean = n * p; // 期待値 (平均)
+            const stdDev = Math.sqrt(n * p * (1 - p)); // 標準偏差
+
+            // 棄却域を計算（正規分布で近似）
+            // nが十分に大きい（np>5, n(1-p)>5が目安）場合、二項分布は正規分布で近似できる
+            const z = getZValue(alpha);
+            const lowerBound = Math.floor(mean - z * stdDev); // 棄却域の下限
+            const upperBound = Math.ceil(mean + z * stdDev); // 棄却域の上限
+            
+            rejectionRangeText.textContent = `今回の設定での棄却域（偶然とは考えにくい範囲）は、およそ「表が ${lowerBound} 回以下」または「表が ${upperBound} 回以上」です。`;
+            
+            // 判定
+            const isRejected = (heads <= lowerBound) || (heads >= upperBound);
+            
+            // 判定結果に応じて表示を更新
+            conclusionCard.classList.remove('reject', 'not-reject');
+            if (isRejected) {
+                conclusionText.textContent = `今回の結果 (${heads}回) は棄却域に入ったため、帰無仮説は棄却されます。`;
+                conclusionCard.classList.add('reject');
+            } else {
+                conclusionText.textContent = `今回の結果 (${heads}回) は棄却域に入らなかったため、帰無仮説は棄却されません。`;
+                conclusionCard.classList.add('not-reject');
+            }
+
+            // P値の計算と表示
+            const pValue = calculatePValue(heads, n, mean, stdDev);
+            pValueText.textContent = `ちなみに、今回の結果以上に極端な値が出る確率 (p値) は約 ${(pValue * 100).toFixed(3)}% です。これは有意水準 ${(alpha*100)}% よりも${pValue <= alpha ? '小さいため' : '大きいため'}、帰無仮説は${pValue <= alpha ? '棄却されます' : '棄却されません'}。`;
+            
+            // グラフを更新
+            // 非同期で描画することで、UIのブロックを防ぐ
+            await new Promise(resolve => setTimeout(resolve, 50));
+            updateChart(n, mean, stdDev, lowerBound, upperBound, heads);
+            loadingChart.classList.add('hidden');
+        }
+
+        /**
+         * コイン投げをシミュレートする関数
+         * @param {number} n - 試行回数
+         * @returns {number} - 表が出た回数
+         */
+        function simulateCoinFlips(n) {
+            let headsCount = 0;
+            for (let i = 0; i < n; i++) {
+                if (Math.random() < 0.5) {
+                    headsCount++;
+                }
+            }
+            return headsCount;
+        }
+
+        /**
+         * 有意水準に応じたZ値（標準正規分布の上側パーセント点）を返す関数
+         * @param {number} alpha - 有意水準
+         * @returns {number} - Z値
+         */
+        function getZValue(alpha) {
+            // 両側検定なので、α/2で計算する
+            if (alpha === 0.05) return 1.96;  // 95%信頼区間
+            if (alpha === 0.01) return 2.58;  // 99%信頼区間
+            return 1.96; // デフォルト
+        }
+        
+        /**
+         * P値を計算する関数 (正規分布近似)
+         * @param {number} observed - 観測された値（表の回数）
+         * @param {number} n - 試行回数
+         * @param {number} mean - 平均
+         * @param {number} stdDev - 標準偏差
+         * @returns {number} - P値
+         */
+        function calculatePValue(observed, n, mean, stdDev) {
+            // 連続性補正
+            const correctedObserved = (observed > mean) ? observed - 0.5 : observed + 0.5;
+            const zScore = (correctedObserved - mean) / stdDev;
+            
+            // 標準正規分布の累積分布関数 (CDF) の近似
+            // Abramowitz and Stegun formula 26.2.17
+            function standardNormalCdf(x) {
+                const b1 =  0.319381530;
+                const b2 = -0.356563782;
+                const b3 =  1.781477937;
+                const b4 = -1.821255978;
+                const b5 =  1.330274429;
+                const p  =  0.2316419;
+                const c  =  0.39894228;
+
+                if (x >= 0.0) {
+                    const t = 1.0 / (1.0 + p * x);
+                    return (1.0 - c * Math.exp(-x * x / 2.0) * t * (t * (t * (t * (t * b5 + b4) + b3) + b2) + b1));
+                } else {
+                    const t = 1.0 / (1.0 - p * x);
+                    return (c * Math.exp(-x * x / 2.0) * t * (t * (t * (t * (t * b5 + b4) + b3) + b2) + b1));
+                }
+            }
+            
+            const tailProbability = 1 - standardNormalCdf(Math.abs(zScore));
+            return 2 * tailProbability; // 両側検定なので2倍する
+        }
+
+
+        /**
+         * グラフを生成・更新する関数
+         * @param {number} n - 試行回数
+         * @param {number} mean - 期待値
+         * @param {number} stdDev - 標準偏差
+         * @param {number} lowerBound - 棄却域の下限
+         * @param {number} upperBound - 棄却域の上限
+         * @param {number} resultHeads - 今回のシミュレーションで表が出た回数
+         */
+        function updateChart(n, mean, stdDev, lowerBound, upperBound, resultHeads) {
+            // グラフの描画範囲を決定
+            const range = Math.max(20, 4 * stdDev);
+            const minX = Math.floor(Math.max(0, mean - range));
+            const maxX = Math.ceil(Math.min(n, mean + range));
+
+            const labels = [];
+            for (let i = minX; i <= maxX; i++) {
+                labels.push(i);
+            }
+
+            // 正規分布の確率密度関数
+            const pdf = (x) => (1 / (stdDev * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * Math.pow((x - mean) / stdDev, 2));
+            const distributionData = labels.map(x => pdf(x));
+
+            const backgroundColors = labels.map(x => {
+                if (x <= lowerBound || x >= upperBound) {
+                    return 'rgba(239, 68, 68, 0.4)'; // 棄却域 (red)
+                }
+                return 'rgba(59, 130, 246, 0.4)'; // 採択域 (blue)
+            });
+            
+            const borderColors = labels.map(x => {
+                if (x <= lowerBound || x >= upperBound) {
+                    return 'rgba(239, 68, 68, 0.8)';
+                }
+                return 'rgba(59, 130, 246, 0.8)';
+            });
+
+            // 以前のグラフインスタンスがあれば破棄
+            if (chartInstance) {
+                chartInstance.destroy();
+            }
+
+            // 新しいグラフを描画
+            const ctx = chartCanvas.getContext('2d');
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '確率分布 (正規分布近似)',
+                        data: distributionData,
+                        backgroundColor: backgroundColors,
+                        borderColor: borderColors,
+                        borderWidth: 1,
+                        barPercentage: 1.0,
+                        categoryPercentage: 1.0,
+                    },
+                    {
+                        type: 'scatter',
+                        label: '今回の結果',
+                        data: [{x: resultHeads, y: pdf(resultHeads) * 1.1 }],
+                        backgroundColor: 'rgba(234, 179, 8, 1)', // yellow-500
+                        borderColor: 'rgba(161, 98, 7, 1)', // yellow-700
+                        pointRadius: 8,
+                        pointHoverRadius: 10,
+                        pointStyle: 'triangle',
+                        rotation: 180,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                           callbacks: {
+                               title: function(context) {
+                                   if(context[0].dataset.label === '今回の結果'){
+                                       return '今回の結果';
+                                   }
+                                   return `表が ${context[0].label} 回`;
+                               },
+                               label: function(context) {
+                                   if(context.dataset.label === '今回の結果'){
+                                       return `回数: ${resultHeads}`;
+                                   }
+                                   return ``;
+                               }
+                           }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: '表が出た回数'
+                            },
+                        },
+                        y: {
+                           display: false,
+                           beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+        
+        // 初期状態で一度実行して表示しておく
+        runSimulation();
+
+    </script>
+</body>
+</html>
